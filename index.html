@@ -1,0 +1,1009 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>VoiceFlow AI</title>
+<meta name="claude:search" content="Interactive preview of the VoiceFlow AI admin dashboard with overview statistics, a browser voice assistant screen, conversations, appointment requests, business profile, AI configuration, and settings for a website voice receptionist.">
+<script src="https://cdn.tailwindcss.com/3.4.17"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.24.7/babel.min.js"></script>
+<style>
+  html, body { background: #ffffff; }
+  body { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const { useState, useRef } = React;
+
+const PAGES = ["Overview", "Voice Assistant", "Conversations", "Appointments", "Business Profile", "AI Configuration", "Settings"];
+const SERVICES = ["Haircut", "Thai Massage", "Facial", "Grooming"];
+const MODELS = {
+  anthropic: ["claude-haiku-4-5", "claude-sonnet-4-5"],
+  openai: ["gpt-4o-mini", "gpt-4o"],
+  gemini: ["gemini-2.0-flash", "gemini-1.5-pro"],
+};
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const PHONE_RE = /^[+()\d\s-]{7,20}$/;
+const todayISO = () => new Date().toISOString().slice(0, 10);
+const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+
+const LANGS = {
+  en: { label: "English", code: "en-US", greet: "Welcome to our salon. I can book or cancel an appointment. You can say everything at once, for example: Thai massage tomorrow at 2 pm, Sara Khan, 0300 1234567.", rx: [/hour|open|close/, /price|cost|how much/, /book|appoint|schedule|visit/, /contact|phone|email/], rep: ["Our opening hours are on the business profile. Once they are saved, I can tell you exactly when we are open.", "I don't have pricing information yet, so I won't guess. Please use the contact details on our website.", "I can record an appointment request. Which service do you need, and what date and time would suit you?", "You can reach the team using the contact details listed on this website.", "I can help with our services, opening hours, contact details, or an appointment request. What would you like to know?"] },
+  de: { label: "Deutsch", code: "de-DE", greet: "Danke für Ihren Besuch. Wie kann ich Ihnen heute helfen?", rx: [/stunde|öffn|geöffnet|schließ|uhr/, /preis|kost/, /termin|buch|besuch/, /kontakt|telefon|e-mail/], rep: ["Unsere Öffnungszeiten finden Sie im Unternehmensprofil.", "Ich habe noch keine Preisinformationen und möchte nicht raten. Bitte nutzen Sie die Kontaktdaten auf unserer Website.", "Ich kann eine Terminanfrage aufnehmen. Welche Leistung benötigen Sie, und welches Datum und welche Uhrzeit passen Ihnen?", "Sie erreichen das Team über die Kontaktdaten auf dieser Website.", "Ich kann Ihnen zu unseren Leistungen, Öffnungszeiten, Kontaktdaten oder einer Terminanfrage helfen. Was möchten Sie wissen?"] },
+  fr: { label: "Français", code: "fr-FR", greet: "Merci de votre visite. Comment puis-je vous aider aujourd'hui ?", rx: [/heure|ouvert|ferm/, /prix|coût|combien/, /rendez|réserv|rdv/, /contact|téléphone|courriel|email/], rep: ["Nos horaires d'ouverture sont indiqués sur le profil de l'entreprise.", "Je n'ai pas encore d'informations sur les tarifs, je préfère ne pas deviner. Merci d'utiliser les coordonnées du site.", "Je peux enregistrer une demande de rendez-vous. Quel service souhaitez-vous, et quelle date et heure vous conviendraient ?", "Vous pouvez joindre l'équipe grâce aux coordonnées indiquées sur ce site.", "Je peux vous aider pour nos services, nos horaires, nos coordonnées ou une demande de rendez-vous. Que souhaitez-vous savoir ?"] },
+  es: { label: "Español", code: "es-ES", greet: "Gracias por visitarnos. ¿En qué puedo ayudarle hoy?", rx: [/horario|abierto|cierra|hora/, /precio|cuánto|costo/, /cita|reserv/, /contacto|teléfono|correo|email/], rep: ["Nuestro horario está en el perfil del negocio.", "Todavía no tengo información de precios, así que no voy a adivinar. Por favor use los datos de contacto de nuestra web.", "Puedo registrar una solicitud de cita. ¿Qué servicio necesita y qué fecha y hora le convienen?", "Puede contactar al equipo con los datos que aparecen en esta web.", "Puedo ayudarle con nuestros servicios, horario, datos de contacto o una solicitud de cita. ¿Qué desea saber?"] },
+  ur: { label: "اردو", code: "ur-PK", greet: "خوش آمدید۔ آج میں آپ کی کیا مدد کر سکتا ہوں؟", rx: [/وقت|کھل|بند/, /قیمت|کتنا|کتنے/, /ملاقات|اپائنٹمنٹ|بکنگ/, /رابطہ|فون|ای میل/], rep: ["ہمارے کام کے اوقات کاروباری پروفائل پر دیے گئے ہیں۔", "ابھی میرے پاس قیمتوں کی معلومات نہیں ہیں، اس لیے میں اندازہ نہیں لگاؤں گا۔ براہ کرم ہماری ویب سائٹ پر دی گئی رابطہ معلومات استعمال کریں۔", "میں ملاقات کی درخواست درج کر سکتا ہوں۔ آپ کو کون سی سروس چاہیے، اور کون سی تاریخ اور وقت آپ کے لیے مناسب ہے؟", "آپ اس ویب سائٹ پر دی گئی رابطہ معلومات کے ذریعے ٹیم سے رابطہ کر سکتے ہیں۔", "میں اپنی خدمات، اوقات، رابطہ معلومات یا ملاقات کی درخواست میں مدد کر سکتا ہوں۔ آپ کیا جاننا چاہتے ہیں؟"] }
+};
+
+const SERVICE_RX = [[SERVICES[0], /hair|cut/], [SERVICES[1], /thai|massage/], [SERVICES[2], /facial|face/], [SERVICES[3], /groom|beard|shave|nail|trim/]];
+const pad2 = n => String(n).padStart(2, "0");
+const isoOf = d => d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate());
+
+function parseDate(t) {
+  const now = new Date();
+  if (/\btoday\b/.test(t)) return isoOf(now);
+  if (/\btomorrow\b/.test(t)) { const d = new Date(now); d.setDate(d.getDate() + 1); return isoOf(d); }
+  let m = t.match(/(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (m) return m[1] + "-" + pad2(m[2]) + "-" + pad2(m[3]);
+  m = t.match(/(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})/);
+  if (m) return m[3] + "-" + pad2(m[2]) + "-" + pad2(m[1]);
+  return null;
+}
+
+function parseTime(t) {
+  const m = t.match(/(\d{1,2})(?::(\d{2}))?\s*(am|pm)?/);
+  if (!m) return null;
+  let h = Number(m[1]);
+  const min = Number(m[2] || 0);
+  if (m[3] === "pm" && h < 12) h += 12;
+  if (m[3] === "am" && h === 12) h = 0;
+  if (h > 23 || min > 59) return null;
+  return pad2(h) + ":" + pad2(min);
+}
+
+// Booking flow: service, date, time, name, email, confirm. Returns the next draft and reply.
+function bookingTurnOld(draft, text) {
+  const t = text.toLowerCase().trim();
+  const restart = `Which service would you like: Haircut, Thai Massage, Facial, or Grooming?`;
+  if (/start over|restart|cancel/.test(t)) return { draft: { step: "service", data: {} }, reply: `No problem, let's start again. ${restart}` };
+  const d = { step: draft.step, data: { ...draft.data } };
+  if (d.step === "service") {
+    const hit = SERVICE_RX.find(([, rx]) => rx.test(t));
+    if (!hit) return { draft: d, reply: `We offer Haircut, Thai Massage, Facial, and Grooming. Which one would you like?` };
+    d.data.service = hit[0];
+    d.step = "date";
+    return { draft: d, reply: `${hit[0]} it is. What date would you like? You can say today, tomorrow, or a date such as 2026-12-28.` };
+  }
+  if (d.step === "date") {
+    const date = parseDate(t);
+    if (!date) return { draft: d, reply: `I didn't catch the date. Please say today, tomorrow, or a date such as 2026-12-28.` };
+    if (date < todayISO()) return { draft: d, reply: `That date has already passed. Please choose today or a later date.` };
+    d.data.date = date;
+    d.step = "time";
+    return { draft: d, reply: `Thank you. What time would you like? Our hours are 9 am to 6 pm.` };
+  }
+  if (d.step === "time") {
+    const time = parseTime(t);
+    if (!time || time < "09:00" || time > "18:00") return { draft: d, reply: `Please choose a time between 9 am and 6 pm, for example 2:30 pm.` };
+    d.data.time = time;
+    d.step = "name";
+    return { draft: d, reply: `Great. May I have your full name?` };
+  }
+  if (d.step === "name") {
+    if (text.trim().length < 2) return { draft: d, reply: `Please tell me your full name.` };
+    d.data.name = text.trim();
+    d.step = "email";
+    return { draft: d, reply: `Thank you. What email address should we use for the confirmation?` };
+  }
+  if (d.step === "email") {
+    if (!EMAIL_RE.test(t)) return { draft: d, reply: `That email doesn't look right. Please say it again.` };
+    d.data.email = text.trim();
+    d.step = "confirm";
+    return { draft: d, reply: `Please confirm: ${d.data.service} on ${d.data.date} at ${d.data.time}, for ${d.data.name}. Shall I request this appointment? Say yes or no.` };
+  }
+  if (d.step === "confirm") {
+    if (/\byes\b|\bconfirm\b|\bsure\b|\bok\b|\bokay\b/.test(t)) return { draft: { step: "service", data: {} }, reply: `Thank you. Your request is recorded as Requested. The salon will check availability and confirm by email.`, book: d.data };
+    if (/\bno\b/.test(t)) return { draft: { step: "service", data: {} }, reply: `No problem. ${restart}` };
+    return { draft: d, reply: `Please say yes to request the appointment, or no to start again.` };
+  }
+  return { draft: { step: "service", data: {} }, reply: restart };
+}
+
+function parseTimeAny(t) {
+  let m = t.match(/(\d{1,2})(?::(\d{2}))?\s*(am|pm)/);
+  const ap = m ? m[3] : null;
+  if (!m) m = t.match(/\b(\d{1,2}):(\d{2})\b/);
+  if (!m) return null;
+  let h = Number(m[1]);
+  const min = Number(m[2] || 0);
+  if (ap === "pm" && h < 12) h += 12;
+  if (ap === "am" && h === 12) h = 0;
+  if (h > 23 || min > 59) return null;
+  return pad2(h) + ":" + pad2(min);
+}
+
+function parsePhone(raw) {
+  const cleaned = raw.replace(/\d{4}-\d{1,2}-\d{1,2}|\d{1,2}[\/.-]\d{1,2}[\/.-]\d{4}/g, " ");
+  const m = cleaned.match(/\+?\d[\d\s()-]{6,}\d/);
+  if (!m) return null;
+  const digits = m[0].replace(/\D/g, "");
+  return digits.length >= 9 && digits.length <= 15 ? m[0].trim() : null;
+}
+
+function guessName(raw) {
+  const named = raw.match(/(?:my name is|name is)\s+([a-z][a-z .'-]{1,60})/i);
+  if (named) return named[1].trim();
+  const stripped = raw.replace(/\d{4}-\d{1,2}-\d{1,2}|\d{1,2}[\/.-]\d{1,2}[\/.-]\d{4}|\+?\d[\d\s()-]*\d/g, ",");
+  for (const part of stripped.split(/,| and /i)) {
+    const clean = part.replace(/\b(today|tomorrow|at|on|for|please|book|booking|appointment|i want|i'd like|a|an|the|my|name|is|am|pm|hi|hello|hey|cancel)\b/gi, " ").replace(/\s+/g, " ").trim();
+    if (clean.length >= 2 && /^[a-z][a-z .'-]*$/i.test(clean) && !SERVICE_RX.some(([, rx]) => rx.test(clean.toLowerCase()))) return clean;
+  }
+  return null;
+}
+
+const fmtTime = hhmm => { const [h, m] = hhmm.split(":").map(Number); return `${((h + 11) % 12) + 1}:${pad2(m)} ${h < 12 ? "am" : "pm"}`; };
+function freeSlots(date, booked) {
+  const taken = (booked || []).filter(a => a.date === date && (a.status === "requested" || a.status === "confirmed")).map(a => a.time);
+  const out = [];
+  for (let mins = 540; mins <= 1050 && out.length < 3; mins += 30) {
+    const hhmm = pad2(Math.floor(mins / 60)) + ":" + pad2(mins % 60);
+    if (!taken.includes(hhmm)) out.push(fmtTime(hhmm));
+  }
+  return out;
+}
+
+const bookSummary = d => `${d.service} on ${d.date} at ${d.time}, for ${d.name}, phone ${d.phone}`;
+
+function fillBook(data, raw, t) {
+  if (!data.service) { const hit = SERVICE_RX.find(([, rx]) => rx.test(t)); if (hit) data.service = hit[0]; }
+  if (!data.date) { const dt = parseDate(t); if (dt) data.date = dt; }
+  if (!data.time) { const tm = parseTimeAny(t); if (tm) data.time = tm; }
+  if (!data.phone) { const p = parsePhone(raw); if (p) data.phone = p; }
+  if (!data.name) { const n = guessName(raw); if (n) data.name = n; }
+}
+
+function fillCancel(data, raw, t) {
+  if (!data.date) { const dt = parseDate(t); if (dt) data.date = dt; }
+  if (!data.phone) { const p = parsePhone(raw); if (p) data.phone = p; }
+  if (!data.name) { const n = guessName(raw); if (n) data.name = n; }
+}
+
+// Fast booking: fills every detail it can from each message, then asks only for what is missing.
+function bookingTurn(draft, text, booked) {
+  const raw = text.trim();
+  const t = raw.toLowerCase();
+  const fresh = { mode: "book", step: "fill", data: {} };
+  if (/start over|restart/.test(t)) return { draft: fresh, reply: `No problem, let's start again. Tell me the service, date, time, your name, and phone number. You can say them all at once.` };
+  if (draft.mode !== "cancel" && /\bcancel\b/.test(t)) return { draft: { mode: "cancel", data: {} }, reply: `I can cancel an appointment. Please tell me the name, phone number, and date it was booked for.` };
+  if (draft.mode === "cancel") {
+    const c = { mode: "cancel", data: { ...draft.data } };
+    fillCancel(c.data, raw, t);
+    if (!c.data.name) return { draft: c, reply: `What name is the booking under?` };
+    if (!c.data.phone) return { draft: c, reply: `What phone number did you book with?` };
+    if (!c.data.date) return { draft: c, reply: `What date was the appointment for? You can say today, tomorrow, or a date such as 2026-12-28.` };
+    return { draft: fresh, cancel: c.data };
+  }
+  const d = { mode: "book", step: draft.step, data: { ...draft.data } };
+  fillBook(d.data, raw, t);
+  if (d.step === "confirm") {
+    if (/\byes\b|\bconfirm\b|\bsure\b|\bok\b|\bokay\b/.test(t)) return { draft: fresh, reply: `Thank you, ${d.data.name}. Your request for ${bookSummary(d.data)} is recorded as Requested. The salon will check availability and confirm with you.`, book: d.data };
+    if (/\bno\b/.test(t)) return { draft: fresh, reply: `No problem. Tell me the details again and I'll update the request.` };
+    return { draft: d, reply: `Shall I request ${bookSummary(d.data)}? Say yes or no.` };
+  }
+  if (d.data.date && d.data.date < todayISO()) { delete d.data.date; return { draft: d, reply: `That date has already passed. Please choose today or a later date.` }; }
+  if (d.data.time && (d.data.time < "09:00" || d.data.time > "18:00")) { delete d.data.time; return { draft: d, reply: `We are open from 9 am to 6 pm, so that time is not available. Please choose a time within our hours, for example 2:30 pm.` }; }
+  let availNote = "";
+  if (d.data.date && d.data.time && (d.data.time !== draft.data.time || d.data.date !== draft.data.date)) {
+    const clash = (booked || []).some(a => a.date === d.data.date && a.time === d.data.time && (a.status === "requested" || a.status === "confirmed"));
+    if (clash) {
+      const wanted = fmtTime(d.data.time);
+      delete d.data.time;
+      const free = freeSlots(d.data.date, booked);
+      return { draft: d, reply: `Sorry, ${wanted} on ${d.data.date} is not available. ` + (free.length ? `Other free times that day are ${free.join(", ")}. Which one would you like?` : `There are no free times left that day. Please choose another date.`) };
+    }
+    availNote = `Yes, ${fmtTime(d.data.time)} is available. `;
+  }
+  const ask = {
+    service: `Which service would you like: Haircut, Thai Massage, Facial, or Grooming?`,
+    date: `What date would you like? You can say today, tomorrow, or a date such as 2026-12-28.`,
+    time: `What time would you like? Our hours are 9 am to 6 pm.`,
+    name: `May I have your full name?`,
+    phone: `What phone number can the salon call you on?`,
+  };
+  const next = ["service", "date", "time", "name", "phone"].find(k => !d.data[k]);
+  if (next) { d.step = "fill"; return { draft: d, reply: availNote + (availNote ? "" : (Object.keys(d.data).length ? "Got it. " : "")) + ask[next] }; }
+  d.step = "confirm";
+  return { draft: d, reply: availNote + `Please confirm: ${bookSummary(d.data)}. Shall I request this appointment? Say yes or no.` };
+}
+
+function replyFor(text, lang) {
+  const L = LANGS[lang];
+  const i = L.rx.findIndex(r => r.test(text.toLowerCase()));
+  return L.rep[i === -1 ? 4 : i];
+}
+
+const INITIAL_PROFILE = { name: "", description: "", category: "", services: "", hours: "", address: "", email: "", phone: "", website: "", faqs: "", instructions: "" };
+const INITIAL_AI = { provider: "anthropic", model: "claude-haiku-4-5", temperature: 0.4, instructions: "" };
+const INITIAL_SETTINGS = { displayName: "", storeTranscripts: true };
+
+const inputCls = "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-100";
+const btnCls = "rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50";
+const ghostCls = "rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50";
+const dangerCls = "rounded-lg border border-red-200 bg-white px-3 py-1.5 text-xs font-medium text-red-600 hover:bg-red-50";
+
+const STATUS_LABEL = { requested: "Requested", confirmed: "Confirmed", completed: "Completed", cancelled: "Cancelled" };
+const STATUS_STYLE = {
+  requested: "bg-amber-50 text-amber-700 ring-amber-200",
+  confirmed: "bg-blue-50 text-blue-700 ring-blue-200",
+  completed: "bg-emerald-50 text-emerald-700 ring-emerald-200",
+  cancelled: "bg-slate-100 text-slate-600 ring-slate-200",
+};
+
+function Card({ title, aside, children, className = "" }) {
+  return (
+    <section className={`rounded-2xl border border-slate-200 bg-white p-5 shadow-sm ${className}`}>
+      {(title || aside) && (
+        <div className="mb-4 flex items-center justify-between gap-3">
+          <h2 className="text-sm font-semibold text-slate-900">{title}</h2>
+          {aside}
+        </div>
+      )}
+      {children}
+    </section>
+  );
+}
+
+function Empty({ children }) {
+  return <div className="rounded-xl border border-dashed border-slate-300 px-4 py-8 text-center text-sm text-slate-500">{children}</div>;
+}
+
+function Field({ label, error, hint, children }) {
+  return (
+    <label className="block">
+      <span className="mb-1 block text-sm font-medium text-slate-700">{label}</span>
+      {children}
+      {error ? <span className="mt-1 block text-xs text-red-600">{error}</span> : hint ? <span className="mt-1 block text-xs text-slate-500">{hint}</span> : null}
+    </label>
+  );
+}
+
+function PageHeader({ title, subtitle }) {
+  return (
+    <div className="mb-6">
+      <h1 className="text-2xl font-semibold tracking-tight text-slate-900">{title}</h1>
+      {subtitle && <p className="mt-1 text-sm text-slate-500">{subtitle}</p>}
+    </div>
+  );
+}
+
+function StatusPill({ status }) {
+  return <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ring-inset ${STATUS_STYLE[status]}`}>{STATUS_LABEL[status]}</span>;
+}
+
+function Notice({ tone = "info", children }) {
+  const cls = tone === "success" ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-blue-100 bg-blue-50 text-blue-800";
+  return <div className={`rounded-lg border px-3 py-2 text-sm ${cls}`}>{children}</div>;
+}
+
+function Overview({ convos, appts, ai, go }) {
+  const stats = [
+    { label: "Total conversations", value: convos.length },
+    { label: "Total appointments", value: appts.length },
+    { label: "Pending appointments", value: appts.filter(a => a.status === "requested").length },
+    { label: "Saved conversations", value: convos.length },
+  ];
+  const visitorMessages = convos.reduce((n, c) => n + c.lines.filter(l => l.role === "user").length, 0);
+  return (
+    <div>
+      <PageHeader title="Overview" subtitle="How your website assistant is doing." />
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        {stats.map(s => (
+          <div key={s.label} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+            <p className="text-xs font-medium text-slate-500">{s.label}</p>
+            <p className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">{s.value}</p>
+          </div>
+        ))}
+      </div>
+      <div className="mt-6 grid gap-6 lg:grid-cols-2">
+        <Card title="Recent conversations" aside={<button className="text-xs font-medium text-blue-600 hover:underline" onClick={() => go("Conversations")}>View all</button>}>
+          {convos.length === 0 ? <Empty>No conversations yet. Start a voice session to see it here.</Empty> : (
+            <ul className="divide-y divide-slate-100">
+              {convos.slice(0, 3).map(c => (
+                <li key={c.id} className="flex justify-between gap-3 py-2 text-sm">
+                  <span className="truncate text-slate-800">{c.topic}</span>
+                  <span className="shrink-0 text-slate-500">{new Date(c.startedAt).toLocaleDateString()}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+        <Card title="Recent appointment requests" aside={<button className="text-xs font-medium text-blue-600 hover:underline" onClick={() => go("Appointments")}>View all</button>}>
+          {appts.length === 0 ? <Empty>No appointment requests yet.</Empty> : (
+            <ul className="divide-y divide-slate-100">
+              {appts.slice(0, 3).map(a => (
+                <li key={a.id} className="flex items-center justify-between gap-3 py-2 text-sm">
+                  <span className="truncate text-slate-800">{a.name} · {a.service}</span>
+                  <StatusPill status={a.status} />
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+        <Card title="AI assistant status">
+          <div className="flex items-center gap-2 text-sm text-slate-700">
+            <span className="h-2 w-2 rounded-full bg-amber-400" />
+            Not connected to a live AI provider yet
+          </div>
+          <p className="mt-2 text-sm text-slate-500">Add ANTHROPIC_API_KEY and the Supabase variables in Vercel to go live.</p>
+          <p className="mt-3 text-xs text-slate-500">Model: {ai.model}</p>
+        </Card>
+        <Card title="Usage">
+          <dl className="grid grid-cols-2 gap-4 text-sm">
+            <div><dt className="text-slate-500">Visitor messages</dt><dd className="mt-1 text-xl font-semibold text-slate-900">{visitorMessages}</dd></div>
+            <div><dt className="text-slate-500">Appointments this month</dt><dd className="mt-1 text-xl font-semibold text-slate-900">{appts.length}</dd></div>
+          </dl>
+        </Card>
+        <Card title="Quick actions" className="lg:col-span-2">
+          <div className="flex flex-wrap gap-3">
+            <button className={btnCls} onClick={() => go("Voice Assistant")}>Start voice session</button>
+            <button className={ghostCls} onClick={() => go("Appointments")}>Add appointment</button>
+            <button className={ghostCls} onClick={() => go("Business Profile")}>Edit business profile</button>
+          </div>
+        </Card>
+      </div>
+    </div>
+  );
+}
+
+function demoReply(text) {
+  const t = text.toLowerCase();
+  if (/hour|open|close/.test(t)) return "Our opening hours are on the business profile. Once they are saved, I can tell you exactly when we are open.";
+  if (/price|cost|how much/.test(t)) return "I don't have pricing information yet, so I won't guess. Please use the contact details on our website.";
+  if (/book|appoint|schedule|visit/.test(t)) return "I can record an appointment request. Which service do you need, and what date and time would suit you?";
+  if (/contact|phone|email/.test(t)) return "You can reach the team using the contact details listed on this website.";
+  return "I can help with our services, opening hours, contact details, or an appointment request. What would you like to know?";
+}
+
+function MicIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="h-10 w-10" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+      <rect x="9" y="2" width="6" height="12" rx="3" />
+      <path d="M5 10v1a7 7 0 0 0 14 0v-1M12 18v4" />
+    </svg>
+  );
+}
+
+function Voice({ storeTranscripts, onSaveConversation, onBook, onCancel, getAppts }) {
+  const [active, setActive] = useState(false);
+  const [status, setStatus] = useState("idle");
+  const [lines, setLines] = useState([]);
+  const [error, setError] = useState("");
+  const [typed, setTyped] = useState("");
+  const [lang, setLang] = useState("en");
+  const linesRef = useRef([]);
+  const activeRef = useRef(false);
+  const startedRef = useRef(null);
+  const recRef = useRef(null);
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const canListen = !!SR;
+  const canSpeak = typeof window.speechSynthesis !== "undefined";
+
+  const bookRef = useRef({ step: "service", data: {} });
+
+  function handleTurn(said) {
+    const r = bookingTurn(bookRef.current, said, getAppts());
+    bookRef.current = r.draft;
+    if (r.book) onBook(r.book);
+    if (r.cancel) return onCancel(r.cancel);
+    return r.reply;
+  }
+
+  function push(role, content) {
+    linesRef.current = [...linesRef.current, { role, content }];
+    setLines(linesRef.current);
+  }
+
+  function speak(text) {
+    return new Promise(done => {
+      if (!canSpeak) return done();
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = LANGS[lang].code;
+      u.onend = done;
+      u.onerror = done;
+      setStatus("speaking");
+      window.speechSynthesis.speak(u);
+    });
+  }
+
+  function listen() {
+    if (!activeRef.current) return;
+    const rec = new SR();
+    rec.lang = LANGS[lang].code;
+    rec.interimResults = false;
+    rec.continuous = false;
+    recRef.current = rec;
+    let got = false;
+    rec.onresult = async (e) => {
+      got = true;
+      const said = e.results[0][0].transcript.trim();
+      if (!said) return listen();
+      push("user", said);
+      setStatus("thinking");
+      await new Promise(r => setTimeout(r, 700));
+      const answer = handleTurn(said);
+      push("assistant", answer);
+      await speak(answer);
+      listen();
+    };
+    rec.onerror = (e) => {
+      if (e.error === "no-speech" || e.error === "aborted") return;
+      got = true;
+      activeRef.current = false;
+      setActive(false);
+      setError(e.error === "not-allowed" ? "Microphone access was denied. Allow it in your browser settings, then try again." : "Speech recognition stopped. Check your microphone and try again.");
+      setStatus("error");
+    };
+    rec.onend = () => { if (!got && activeRef.current) listen(); };
+    try {
+      rec.start();
+      setStatus("listening");
+    } catch {
+      activeRef.current = false;
+      setActive(false);
+      setError("Could not start the microphone. Try again.");
+      setStatus("error");
+    }
+  }
+
+  async function start() {
+    setError("");
+    if (!canListen || !canSpeak) {
+      setError("This browser does not support voice input. Use Chrome or Edge on a secure (HTTPS) page.");
+      setStatus("error");
+      return;
+    }
+    try {
+      const s = await navigator.mediaDevices.getUserMedia({ audio: true });
+      s.getTracks().forEach(t => t.stop());
+    } catch {
+      setError("The mic is blocked inside this preview frame, so it cannot be tested here. Type a message below to test the conversation, or test the mic on the deployed HTTPS site.");
+      setStatus("error");
+      return;
+    }
+    activeRef.current = true;
+    setActive(true);
+    if (!startedRef.current) startedRef.current = Date.now();
+    if (linesRef.current.length === 0) {
+      const hello = LANGS[lang].greet;
+      push("assistant", hello);
+      await speak(hello);
+    }
+    listen();
+  }
+
+  async function sendTyped(text) {
+    const said = text.trim();
+    if (!said) return;
+    const first = linesRef.current.length === 0;
+    if (first) startedRef.current = Date.now();
+    push("user", said);
+    push("assistant", (first ? LANGS[lang].greet + " " : "") + handleTurn(said));
+    setStatus("idle");
+  }
+
+  function pause() {
+    activeRef.current = false;
+    setActive(false);
+    recRef.current?.abort?.();
+    if (canSpeak) window.speechSynthesis.cancel();
+    setStatus("idle");
+  }
+
+  function clearChat() {
+    pause();
+    linesRef.current = [];
+    bookRef.current = { step: "service", data: {} };
+    startedRef.current = null;
+    setLines([]);
+    setError("");
+  }
+
+  function endAndSave() {
+    pause();
+    const hasVisitor = linesRef.current.some(l => l.role === "user");
+    if (storeTranscripts && hasVisitor) onSaveConversation(linesRef.current, startedRef.current);
+    linesRef.current = [];
+    bookRef.current = { step: "service", data: {} };
+    setLines([]);
+    startedRef.current = null;
+    setError("");
+  }
+
+  const labels = { idle: "Ready when you are", listening: "Listening", thinking: "Thinking", speaking: "Speaking", error: "Stopped" };
+
+  return (
+    <div>
+      <PageHeader title="Voice Assistant" subtitle="Talk to the assistant through your browser microphone. Replies are demo replies in this preview." />
+      <div className="grid gap-6 lg:grid-cols-5">
+        <Card className="flex flex-col items-center text-center lg:col-span-2">
+          <label className="mb-4 block w-full text-left">
+            <span className="mb-1 block text-sm font-medium text-slate-700">Language</span>
+            <select className={inputCls} value={lang} onChange={e => setLang(e.target.value)} disabled={active}>
+              {Object.entries(LANGS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
+            </select>
+            <span className="mt-1 block text-xs text-slate-500">Change the language before you start.</span>
+          </label>
+          <div className="relative mt-2 flex h-48 w-48 items-center justify-center">
+            {status === "listening" && <span className="absolute inset-0 animate-ping rounded-full bg-blue-100" />}
+            {status === "speaking" && <span className="absolute inset-4 animate-pulse rounded-full bg-blue-100" />}
+            <button
+              onClick={active ? pause : start}
+              aria-label={active ? "Pause the assistant" : "Start the assistant"}
+              className="relative flex h-28 w-28 items-center justify-center rounded-full bg-blue-600 text-white shadow-md transition hover:bg-blue-700 focus:outline-none focus:ring-4 focus:ring-blue-200"
+            >
+              <MicIcon />
+            </button>
+          </div>
+          <p className="mt-4 text-base font-medium text-slate-900" aria-live="polite">{labels[status]}</p>
+          {error && <p className="mt-3 max-w-xs text-sm text-red-600">{error}</p>}
+          <div className="mt-6 flex w-full flex-col gap-2 sm:flex-row sm:justify-center">
+            <button className={btnCls} onClick={active ? pause : start}>{active ? "Pause" : "Start conversation"}</button>
+            <button className={ghostCls} onClick={clearChat} disabled={lines.length === 0}>Clear chat</button>
+            <button className={ghostCls} onClick={endAndSave} disabled={lines.length === 0}>End and save</button>
+          </div>
+          <p className="mt-4 text-xs text-slate-500">{storeTranscripts ? "Transcripts are saved when you end a session." : "Transcript saving is off in Settings."}</p>
+          <form onSubmit={e => { e.preventDefault(); const t = typed; setTyped(""); sendTyped(t); }} className="mt-5 flex w-full gap-2">
+            <input className={inputCls} value={typed} onChange={e => setTyped(e.target.value)} placeholder="Type a message instead" aria-label="Type a message" maxLength={2000} />
+            <button type="submit" className={btnCls} disabled={!typed.trim() || status === "thinking"}>Send</button>
+          </form>
+        </Card>
+        <Card title="Live transcript" className="lg:col-span-3">
+          {lines.length === 0 ? <Empty>The transcript appears here as you talk.</Empty> : (
+            <div className="flex max-h-[28rem] flex-col gap-3 overflow-y-auto pr-1">
+              {lines.map((l, i) => (
+                <div key={i} className={`flex ${l.role === "user" ? "justify-end" : "justify-start"}`}>
+                  <p className={`max-w-[80%] rounded-2xl px-4 py-2 text-sm ${l.role === "user" ? "bg-blue-600 text-white" : "bg-slate-100 text-slate-800"}`}>{l.content}</p>
+                </div>
+              ))}
+            </div>
+          )}
+        </Card>
+      </div>
+    </div>
+  );
+}
+
+function Conversations({ convos }) {
+  const [q, setQ] = useState("");
+  const [open, setOpen] = useState(null);
+  const list = convos.filter(c => c.topic.toLowerCase().includes(q.toLowerCase()) || c.lines.some(l => l.content.toLowerCase().includes(q.toLowerCase())));
+  return (
+    <div>
+      <PageHeader title="Conversations" subtitle="Saved voice sessions with their transcripts." />
+      <div className="mb-4">
+        <input className={inputCls} placeholder="Search conversations" value={q} onChange={e => setQ(e.target.value)} aria-label="Search conversations" />
+      </div>
+      {convos.length === 0 ? <Empty>No saved conversations yet. End a voice session to save it here.</Empty>
+        : list.length === 0 ? <Empty>No conversations match “{q}”.</Empty> : (
+        <ul className="space-y-3">
+          {list.map(c => (
+            <li key={c.id} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+              <button className="flex w-full items-center justify-between gap-3 text-left" onClick={() => setOpen(open === c.id ? null : c.id)} aria-expanded={open === c.id}>
+                <span className="min-w-0">
+                  <span className="block truncate text-sm font-medium text-slate-900">{c.topic}</span>
+                  <span className="text-xs text-slate-500">{new Date(c.startedAt).toLocaleString()} · {c.lines.filter(l => l.role === "user").length} visitor messages</span>
+                </span>
+                <span className="text-xs font-medium text-blue-600">{open === c.id ? "Hide" : "View"}</span>
+              </button>
+              {open === c.id && (
+                <div className="mt-4 space-y-2 border-t border-slate-100 pt-4">
+                  {c.lines.map((l, i) => (
+                    <p key={i} className="text-sm"><span className="font-medium text-slate-700">{l.role === "user" ? "Visitor" : "Assistant"}: </span><span className="text-slate-600">{l.content}</span></p>
+                  ))}
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function AppointmentForm({ onSave }) {
+  const blank = { name: "", email: "", phone: "", service: SERVICES[0], date: "", time: "", notes: "" };
+  const [f, setF] = useState(blank);
+  const [errs, setErrs] = useState({});
+  const [saved, setSaved] = useState(false);
+  const set = k => e => setF({ ...f, [k]: e.target.value });
+
+  function validate() {
+    const e = {};
+    if (!f.name.trim()) e.name = "Enter the customer's name.";
+    if (!EMAIL_RE.test(f.email.trim())) e.email = "Enter a valid email address.";
+    if (f.phone && !PHONE_RE.test(f.phone.trim())) e.phone = "Enter a valid phone number, or leave it blank.";
+    if (!f.date) e.date = "Choose a preferred date.";
+    else if (f.date < todayISO()) e.date = "The date cannot be in the past.";
+    if (!f.time) e.time = "Choose a preferred time.";
+    if (f.notes.length > 2000) e.notes = "Keep notes under 2000 characters.";
+    return e;
+  }
+
+  function submit(ev) {
+    ev.preventDefault();
+    const e = validate();
+    setErrs(e);
+    setSaved(false);
+    if (Object.keys(e).length) return;
+    onSave({ ...f, id: newId(), name: f.name.trim(), email: f.email.trim(), phone: f.phone.trim(), status: "requested", created: new Date().toISOString() });
+    setF(blank);
+    setSaved(true);
+  }
+
+  return (
+    <form onSubmit={submit} noValidate className="space-y-4">
+      <Field label="Customer name" error={errs.name}><input className={inputCls} value={f.name} onChange={set("name")} /></Field>
+      <Field label="Email" error={errs.email}><input type="email" className={inputCls} value={f.email} onChange={set("email")} /></Field>
+      <Field label="Phone (optional)" error={errs.phone}><input className={inputCls} value={f.phone} onChange={set("phone")} /></Field>
+      <Field label="Service"><select className={inputCls} value={f.service} onChange={set("service")}>{SERVICES.map(s => <option key={s}>{s}</option>)}</select></Field>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="Preferred date" error={errs.date}><input type="date" min={todayISO()} className={inputCls} value={f.date} onChange={set("date")} /></Field>
+        <Field label="Preferred time" error={errs.time}><input type="time" className={inputCls} value={f.time} onChange={set("time")} /></Field>
+      </div>
+      <Field label="Notes (optional)" error={errs.notes}><textarea rows={3} className={inputCls} value={f.notes} onChange={set("notes")} /></Field>
+      <div className="flex items-center gap-3">
+        <button type="submit" className={btnCls}>Save request</button>
+        {saved && <span className="text-sm text-emerald-700">Request saved as Requested.</span>}
+      </div>
+    </form>
+  );
+}
+
+function Appointments({ appts, setAppts, unseen, onRead }) {
+  const [q, setQ] = useState("");
+  const [filter, setFilter] = useState("all");
+  const [confirmId, setConfirmId] = useState(null);
+  const shown = appts.filter(a =>
+    (filter === "all" || a.status === filter) &&
+    (a.name.toLowerCase().includes(q.toLowerCase()) || a.email.toLowerCase().includes(q.toLowerCase()))
+  );
+  const setStatus = (id, status) => setAppts(appts.map(a => (a.id === id ? { ...a, status } : a)));
+  const remove = (id) => { setAppts(appts.filter(a => a.id !== id)); setConfirmId(null); };
+
+  return (
+    <div>
+      <PageHeader title="Appointments" subtitle="Requests from the assistant and from your team." />
+      {unseen.length > 0 && (
+        <div className="mb-6 rounded-xl border border-blue-200 bg-blue-50 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm font-semibold text-blue-900">New appointment requests ({unseen.length})</p>
+            <button className={ghostCls} onClick={onRead}>Mark as read</button>
+          </div>
+          <ul className="mt-3 space-y-1 text-sm text-blue-900">
+            {unseen.slice(0, 5).map(a => <li key={a.id}>{a.name}: {a.service} on {a.date} at {a.time}, phone {a.phone || "not given"}</li>)}
+          </ul>
+        </div>
+      )}
+      <div className="grid gap-6 lg:grid-cols-5">
+        <Card title="New appointment request" className="lg:col-span-2">
+          <AppointmentForm onSave={a => setAppts([a, ...appts])} />
+        </Card>
+        <Card className="lg:col-span-3">
+          <div className="mb-4 grid gap-3 sm:grid-cols-2">
+            <input className={inputCls} placeholder="Search by name or email" value={q} onChange={e => setQ(e.target.value)} aria-label="Search appointments" />
+            <select className={inputCls} value={filter} onChange={e => setFilter(e.target.value)} aria-label="Filter by status">
+              <option value="all">All statuses</option>
+              {Object.keys(STATUS_LABEL).map(s => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
+            </select>
+          </div>
+          <p className="mb-3 text-xs text-slate-500">Mark a request confirmed only after you have checked availability yourself.</p>
+          {appts.length === 0 ? <Empty>No appointment requests yet. Add one with the form.</Empty>
+            : shown.length === 0 ? <Empty>No appointments match these filters.</Empty> : (
+            <ul className="space-y-3">
+              {shown.map(a => (
+                <li key={a.id} className="rounded-xl border border-slate-200 p-4">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium text-slate-900">{a.name}</p>
+                      <p className="text-xs text-slate-500">{a.email}{a.phone ? ` · ${a.phone}` : ""}</p>
+                      <p className="mt-1 text-sm text-slate-700">{a.service} · {a.date} at {a.time}</p>
+                      {a.notes && <p className="mt-1 text-xs text-slate-500">{a.notes}</p>}
+                    </div>
+                    <StatusPill status={a.status} />
+                  </div>
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                    {a.status === "requested" && <button className={ghostCls} onClick={() => setStatus(a.id, "confirmed")}>Mark confirmed</button>}
+                    {a.status === "confirmed" && <button className={ghostCls} onClick={() => setStatus(a.id, "completed")}>Mark completed</button>}
+                    {(a.status === "requested" || a.status === "confirmed") && <button className={ghostCls} onClick={() => setStatus(a.id, "cancelled")}>Cancel</button>}
+                    {confirmId === a.id ? (
+                      <span className="flex items-center gap-2 text-xs text-slate-700">
+                        Delete permanently?
+                        <button className={dangerCls} onClick={() => remove(a.id)}>Yes, delete</button>
+                        <button className={ghostCls} onClick={() => setConfirmId(null)}>Keep</button>
+                      </span>
+                    ) : (
+                      <button className={dangerCls} onClick={() => setConfirmId(a.id)}>Delete</button>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      </div>
+    </div>
+  );
+}
+
+function BusinessProfile({ profile, setProfile }) {
+  const [f, setF] = useState(profile);
+  const [errs, setErrs] = useState({});
+  const [msg, setMsg] = useState("");
+  const set = k => e => setF({ ...f, [k]: e.target.value });
+
+  function save(ev) {
+    ev.preventDefault();
+    const e = {};
+    if (!f.name.trim()) e.name = "Enter your business name.";
+    if (f.email && !EMAIL_RE.test(f.email.trim())) e.email = "Enter a valid contact email.";
+    if (f.website && !/^https?:\/\/\S+\.\S+/.test(f.website.trim())) e.website = "Start with http:// or https://";
+    if (f.description.length > 1000) e.description = "Keep the description under 1000 characters.";
+    if (f.instructions.length > 4000) e.instructions = "Keep instructions under 4000 characters.";
+    setErrs(e);
+    setMsg("");
+    if (Object.keys(e).length) return;
+    setProfile(f);
+    setMsg("Saved in this preview. Live saving to Supabase is added in Part 3.");
+  }
+
+  return (
+    <div>
+      <PageHeader title="Business Profile" subtitle="The assistant answers only from what you save here." />
+      <form onSubmit={save} noValidate className="grid gap-6 lg:grid-cols-2">
+        <Card title="Business details">
+          <div className="space-y-4">
+            <Field label="Business name" error={errs.name}><input className={inputCls} value={f.name} onChange={set("name")} /></Field>
+            <Field label="Category"><input className={inputCls} value={f.category} onChange={set("category")} placeholder="e.g. Hair salon" /></Field>
+            <Field label="Description" error={errs.description}><textarea rows={3} className={inputCls} value={f.description} onChange={set("description")} /></Field>
+            <Field label="Services" hint="Separate with commas."><input className={inputCls} value={f.services} onChange={set("services")} /></Field>
+            <Field label="Opening hours" hint="For example: Mon–Fri 9:00–17:00"><input className={inputCls} value={f.hours} onChange={set("hours")} /></Field>
+            <Field label="Address"><input className={inputCls} value={f.address} onChange={set("address")} /></Field>
+          </div>
+        </Card>
+        <Card title="Contact and FAQs">
+          <div className="space-y-4">
+            <Field label="Contact email" error={errs.email}><input className={inputCls} value={f.email} onChange={set("email")} /></Field>
+            <Field label="Contact number"><input className={inputCls} value={f.phone} onChange={set("phone")} /></Field>
+            <Field label="Website URL" error={errs.website}><input className={inputCls} value={f.website} onChange={set("website")} placeholder="https://" /></Field>
+            <Field label="Frequently asked questions" hint="One question and answer per line, separated by ?">
+              <textarea rows={4} className={inputCls} value={f.faqs} onChange={set("faqs")} />
+            </Field>
+            <Field label="Custom AI instructions" error={errs.instructions} hint={`${f.instructions.length} / 4000`}>
+              <textarea rows={4} className={inputCls} value={f.instructions} onChange={set("instructions")} />
+            </Field>
+            <div className="flex flex-wrap items-center gap-3 pt-2">
+              <button type="submit" className={btnCls}>Save profile</button>
+              {msg && <Notice tone="success">{msg}</Notice>}
+            </div>
+          </div>
+        </Card>
+      </form>
+    </div>
+  );
+}
+
+function AIConfiguration({ ai, setAi }) {
+  const [f, setF] = useState(ai);
+  const [msg, setMsg] = useState("");
+  const [errs, setErrs] = useState({});
+  const setProvider = e => {
+    const provider = e.target.value;
+    setF({ ...f, provider, model: MODELS[provider][0] });
+  };
+
+  function save(ev) {
+    ev.preventDefault();
+    const e = {};
+    if (f.instructions.length > 4000) e.instructions = "Keep instructions under 4000 characters.";
+    setErrs(e);
+    setMsg("");
+    if (Object.keys(e).length) return;
+    setAi(f);
+    setMsg("Saved in this preview. API keys are never entered here; they stay in Vercel environment variables.");
+  }
+
+  return (
+    <div>
+      <PageHeader title="AI Configuration" subtitle="Choose the model that powers your assistant." />
+      <form onSubmit={save} noValidate className="grid gap-6 lg:grid-cols-2">
+        <Card title="Provider and model">
+          <div className="space-y-4">
+            <Field label="Provider">
+              <select className={inputCls} value={f.provider} onChange={setProvider}>
+                <option value="anthropic">Anthropic Claude</option>
+                <option value="openai">OpenAI</option>
+                <option value="gemini">Google Gemini</option>
+              </select>
+            </Field>
+            <Field label="Model" hint="Live replies currently use Anthropic only. OpenAI and Gemini arrive in Part 4.">
+              <select className={inputCls} value={f.model} onChange={e => setF({ ...f, model: e.target.value })}>
+                {MODELS[f.provider].map(m => <option key={m}>{m}</option>)}
+              </select>
+            </Field>
+            <Field label={`Temperature: ${f.temperature.toFixed(1)}`} hint="Lower is more consistent. Higher is more varied.">
+              <input type="range" min="0" max="1" step="0.1" value={f.temperature} onChange={e => setF({ ...f, temperature: Number(e.target.value) })} className="w-full accent-blue-600" />
+            </Field>
+          </div>
+        </Card>
+        <Card title="System instructions">
+          <div className="space-y-4">
+            <Field label="Extra instructions for the assistant" error={errs.instructions} hint={`${f.instructions.length} / 4000`}>
+              <textarea rows={8} className={inputCls} value={f.instructions} onChange={e => setF({ ...f, instructions: e.target.value })} />
+            </Field>
+            <div className="flex flex-wrap items-center gap-3">
+              <button type="submit" className={btnCls}>Save configuration</button>
+              {msg && <Notice tone="success">{msg}</Notice>}
+            </div>
+          </div>
+        </Card>
+      </form>
+    </div>
+  );
+}
+
+function SettingsPage({ settings, setSettings, resetAll }) {
+  const [name, setName] = useState(settings.displayName);
+  const [msg, setMsg] = useState("");
+  const [confirmReset, setConfirmReset] = useState(false);
+  function saveName(ev) {
+    ev.preventDefault();
+    if (name.trim().length > 80) return setMsg("Keep the display name under 80 characters.");
+    setSettings({ ...settings, displayName: name.trim() });
+    setMsg("Display name saved.");
+  }
+  return (
+    <div>
+      <PageHeader title="Settings" subtitle="Account and privacy options." />
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Card title="Account">
+          <form onSubmit={saveName} className="space-y-4">
+            <Field label="Display name"><input className={inputCls} value={name} onChange={e => setName(e.target.value)} /></Field>
+            <div className="flex items-center gap-3">
+              <button type="submit" className={btnCls}>Save name</button>
+              {msg && <span className="text-sm text-slate-600">{msg}</span>}
+            </div>
+          </form>
+        </Card>
+        <Card title="Privacy">
+          <label className="flex items-start gap-3">
+            <input type="checkbox" className="mt-1 h-4 w-4 accent-blue-600" checked={settings.storeTranscripts} onChange={e => setSettings({ ...settings, storeTranscripts: e.target.checked })} />
+            <span>
+              <span className="block text-sm font-medium text-slate-900">Save conversation transcripts</span>
+              <span className="block text-xs text-slate-500">Audio is never stored. Only text transcripts and summaries are kept.</span>
+            </span>
+          </label>
+        </Card>
+        <Card title="Danger zone" className="lg:col-span-2 border-red-200">
+          <p className="text-sm text-slate-600">Clear every appointment, conversation, and unsaved setting in this preview.</p>
+          <div className="mt-4">
+            {confirmReset ? (
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="text-sm text-slate-700">This cannot be undone.</span>
+                <button className={dangerCls} onClick={() => { resetAll(); setConfirmReset(false); setMsg(""); }}>Yes, clear everything</button>
+                <button className={ghostCls} onClick={() => setConfirmReset(false)}>Cancel</button>
+              </div>
+            ) : (
+              <button className={dangerCls} onClick={() => setConfirmReset(true)}>Clear preview data</button>
+            )}
+          </div>
+        </Card>
+      </div>
+    </div>
+  );
+}
+
+function App() {
+  const [page, setPage] = useState("Overview");
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [appts, setAppts] = useState([]);
+  const [convos, setConvos] = useState([]);
+  const [profile, setProfile] = useState(INITIAL_PROFILE);
+  const [ai, setAi] = useState(INITIAL_AI);
+  const [settings, setSettings] = useState(INITIAL_SETTINGS);
+  const [logoutNote, setLogoutNote] = useState("");
+  const apptsRef = useRef(appts);
+  apptsRef.current = appts;
+  const [seen, setSeen] = useState([]);
+  const unseen = appts.filter(a => a.status === "requested" && !seen.includes(a.id));
+
+  const go = (p) => { if (page === "Appointments" && p !== "Appointments") setSeen(appts.map(a => a.id)); setPage(p); setMenuOpen(false); };
+  const saveConversation = (lines, startedAt) => {
+    const first = lines.find(l => l.role === "user");
+    const topic = first ? first.content.slice(0, 70) : "General enquiry";
+    setConvos([{ id: newId(), startedAt: startedAt || Date.now(), topic, lines: lines.map(l => ({ ...l })) }, ...convos]);
+  };
+  const digitsOf = s => (s || "").replace(/\D/g, "");
+  const cancelBooking = (c) => {
+    const p = digitsOf(c.phone);
+    const hit = apptsRef.current.find(a => {
+      const q = digitsOf(a.phone);
+      const phoneOk = q && p && (q.endsWith(p.slice(-7)) || p.endsWith(q.slice(-7)));
+      return (a.status === "requested" || a.status === "confirmed") && a.date === c.date && a.name.toLowerCase().includes(c.name.toLowerCase()) && phoneOk;
+    });
+    if (!hit) return `I couldn't find an active appointment for ${c.name} on ${c.date} with that phone number. Please check the details and try again.`;
+    setAppts(prev => prev.map(a => (a.id === hit.id ? { ...a, status: "cancelled" } : a)));
+    return `Your ${hit.service} appointment on ${hit.date} at ${hit.time} has been cancelled.`;
+  };
+  const addBooking = (b) => setAppts(prev => [{ id: newId(), email: "", phone: "", ...b, notes: "Booked through the voice assistant", status: "requested", created: new Date().toISOString() }, ...prev]);
+  const resetAll = () => {
+    setAppts([]); setConvos([]); setProfile(INITIAL_PROFILE); setAi(INITIAL_AI); setSettings(INITIAL_SETTINGS);
+  };
+
+  const navBtn = (p) => (
+    <button key={p} onClick={() => go(p)} aria-current={page === p ? "page" : undefined}
+      className={`w-full rounded-lg px-3 py-2 text-left text-sm transition ${page === p ? "bg-blue-50 font-medium text-blue-700" : "text-slate-600 hover:bg-slate-100"}`}>
+      {p}
+      {p === "Appointments" && page !== "Appointments" && unseen.length > 0 && <span className="ml-2 rounded-full bg-blue-600 px-2 py-0.5 text-xs text-white">{unseen.length}</span>}
+    </button>
+  );
+
+  const content = {
+    "Overview": <Overview convos={convos} appts={appts} ai={ai} go={go} />,
+    "Voice Assistant": <Voice storeTranscripts={settings.storeTranscripts} onSaveConversation={saveConversation} onBook={addBooking} onCancel={cancelBooking} getAppts={() => apptsRef.current} />,
+    "Conversations": <Conversations convos={convos} />,
+    "Appointments": <Appointments appts={appts} setAppts={setAppts} unseen={unseen} onRead={() => setSeen(appts.map(a => a.id))} />,
+    "Business Profile": <BusinessProfile profile={profile} setProfile={setProfile} />,
+    "AI Configuration": <AIConfiguration ai={ai} setAi={setAi} />,
+    "Settings": <SettingsPage settings={settings} setSettings={setSettings} resetAll={resetAll} />,
+  }[page];
+
+  const brand = (
+    <div className="flex items-center gap-2">
+      <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-600 text-sm font-bold text-white">V</span>
+      <span className="text-sm font-semibold text-slate-900">VoiceFlow AI</span>
+    </div>
+  );
+
+  return (
+    <div className="min-h-screen bg-slate-50 md:flex">
+      <aside className="hidden w-60 shrink-0 flex-col border-r border-slate-200 bg-white p-4 md:flex">
+        <div className="px-2 py-2">{brand}</div>
+        <nav className="mt-6 space-y-1" aria-label="Main">{PAGES.map(navBtn)}</nav>
+        <div className="mt-auto border-t border-slate-200 pt-4">
+          <button onClick={() => setLogoutNote("Sign-in is added in Part 3, so there is no session to end yet.")} className="w-full rounded-lg px-3 py-2 text-left text-sm text-slate-600 hover:bg-slate-100">Log out</button>
+          {logoutNote && <p className="mt-2 px-3 text-xs text-slate-500">{logoutNote}</p>}
+        </div>
+      </aside>
+
+      <header className="flex items-center justify-between border-b border-slate-200 bg-white px-4 py-3 md:hidden">
+        {brand}
+        <button onClick={() => setMenuOpen(true)} className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm text-slate-700" aria-label="Open menu">Menu</button>
+      </header>
+
+      {menuOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/30 md:hidden" onClick={() => setMenuOpen(false)}>
+          <div className="h-full w-64 bg-white p-4 shadow-xl" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center justify-between">
+              {brand}
+              <button onClick={() => setMenuOpen(false)} className="text-sm text-slate-500" aria-label="Close menu">Close</button>
+            </div>
+            <nav className="mt-6 space-y-1" aria-label="Mobile">{PAGES.map(navBtn)}</nav>
+          </div>
+        </div>
+      )}
+
+      <main className="flex-1 p-4 sm:p-6 lg:p-8">
+        <div className="mx-auto max-w-6xl">{content}</div>
+      </main>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+</script>
+</body>
+</html>
